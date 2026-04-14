@@ -1,0 +1,665 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>CloudStore — Object Storage</title>
+<link href="https://fonts.googleapis.com/css2?family=DM+Mono:wght@400;500&family=Sora:wght@300;400;500;600&display=swap" rel="stylesheet">
+<style>
+  :root {
+    --bg: #0a0b0f;
+    --surface: #13141a;
+    --surface2: #1a1c24;
+    --border: rgba(255,255,255,0.07);
+    --border2: rgba(255,255,255,0.12);
+    --accent: #4f8ef7;
+    --accent2: #7c5cfc;
+    --text: #e8eaf0;
+    --muted: #6b7280;
+    --success: #34d399;
+    --danger: #f87171;
+    --warn: #fbbf24;
+    --font: 'Sora', sans-serif;
+    --mono: 'DM Mono', monospace;
+    --radius: 10px;
+    --radius-lg: 16px;
+  }
+  * { box-sizing: border-box; margin: 0; padding: 0; }
+  body { background: var(--bg); color: var(--text); font-family: var(--font); font-size: 14px; min-height: 100vh; display: flex; flex-direction: column; }
+
+  /* TOPBAR */
+  .topbar {
+    display: flex; align-items: center; gap: 16px;
+    padding: 0 24px; height: 56px;
+    border-bottom: 1px solid var(--border);
+    background: var(--surface);
+  }
+  .logo { display: flex; align-items: center; gap: 10px; font-size: 15px; font-weight: 600; color: var(--text); text-decoration: none; }
+  .logo-icon { width: 28px; height: 28px; background: linear-gradient(135deg, var(--accent), var(--accent2)); border-radius: 8px; display: flex; align-items: center; justify-content: center; }
+  .logo-icon svg { width: 16px; height: 16px; fill: white; }
+  .topbar-right { margin-left: auto; display: flex; align-items: center; gap: 12px; }
+  .badge { background: var(--surface2); border: 1px solid var(--border2); border-radius: 6px; padding: 3px 10px; font-size: 12px; font-family: var(--mono); color: var(--muted); }
+
+  /* CONFIG PANEL */
+  .config-overlay { position: fixed; inset: 0; background: rgba(0,0,0,0.7); z-index: 100; display: flex; align-items: center; justify-content: center; opacity: 0; pointer-events: none; transition: opacity 0.2s; }
+  .config-overlay.open { opacity: 1; pointer-events: all; }
+  .config-panel { background: var(--surface); border: 1px solid var(--border2); border-radius: var(--radius-lg); padding: 28px; width: 460px; max-width: 95vw; }
+  .config-panel h2 { font-size: 16px; font-weight: 600; margin-bottom: 6px; }
+  .config-panel p { color: var(--muted); font-size: 13px; margin-bottom: 20px; line-height: 1.6; }
+  .field { margin-bottom: 14px; }
+  .field label { display: block; font-size: 12px; color: var(--muted); margin-bottom: 6px; font-family: var(--mono); text-transform: uppercase; letter-spacing: 0.04em; }
+  .field input { width: 100%; background: var(--bg); border: 1px solid var(--border2); border-radius: var(--radius); padding: 9px 12px; color: var(--text); font-size: 13px; font-family: var(--mono); outline: none; transition: border-color 0.15s; }
+  .field input:focus { border-color: var(--accent); }
+  .btn { display: inline-flex; align-items: center; gap: 7px; padding: 9px 18px; border-radius: var(--radius); border: none; cursor: pointer; font-size: 13px; font-family: var(--font); font-weight: 500; transition: all 0.15s; }
+  .btn-primary { background: var(--accent); color: white; }
+  .btn-primary:hover { background: #3a7ef5; }
+  .btn-ghost { background: transparent; color: var(--muted); border: 1px solid var(--border2); }
+  .btn-ghost:hover { color: var(--text); border-color: var(--border2); background: var(--surface2); }
+  .btn-danger { background: transparent; color: var(--danger); border: 1px solid rgba(248,113,113,0.3); }
+  .btn-danger:hover { background: rgba(248,113,113,0.1); }
+
+  /* MAIN LAYOUT */
+  .main { display: flex; flex: 1; overflow: hidden; }
+  .sidebar { width: 220px; min-width: 220px; background: var(--surface); border-right: 1px solid var(--border); padding: 16px 12px; display: flex; flex-direction: column; gap: 2px; }
+  .sidebar-label { font-size: 11px; font-family: var(--mono); text-transform: uppercase; letter-spacing: 0.07em; color: var(--muted); padding: 8px 8px 4px; }
+  .nav-item { display: flex; align-items: center; gap: 10px; padding: 8px 10px; border-radius: 8px; cursor: pointer; color: var(--muted); font-size: 13px; transition: all 0.12s; user-select: none; }
+  .nav-item:hover { background: var(--surface2); color: var(--text); }
+  .nav-item.active { background: rgba(79,142,247,0.12); color: var(--accent); }
+  .nav-item svg { width: 15px; height: 15px; flex-shrink: 0; }
+  .sidebar-spacer { flex: 1; }
+  .storage-bar { margin: 8px; padding: 12px; background: var(--surface2); border-radius: var(--radius); }
+  .storage-bar-label { font-size: 11px; color: var(--muted); margin-bottom: 6px; }
+  .storage-bar-track { height: 4px; background: var(--border2); border-radius: 2px; overflow: hidden; }
+  .storage-bar-fill { height: 100%; background: linear-gradient(90deg, var(--accent), var(--accent2)); border-radius: 2px; transition: width 0.4s; }
+  .storage-bar-text { font-size: 11px; color: var(--muted); margin-top: 5px; font-family: var(--mono); }
+
+  /* CONTENT */
+  .content { flex: 1; display: flex; flex-direction: column; overflow: hidden; }
+  .toolbar { display: flex; align-items: center; gap: 10px; padding: 14px 24px; border-bottom: 1px solid var(--border); flex-wrap: wrap; }
+  .breadcrumb { display: flex; align-items: center; gap: 6px; font-size: 13px; color: var(--muted); }
+  .breadcrumb span { cursor: pointer; }
+  .breadcrumb span:hover { color: var(--text); }
+  .breadcrumb .sep { opacity: 0.3; }
+  .breadcrumb .current { color: var(--text); cursor: default; }
+  .toolbar-right { margin-left: auto; display: flex; align-items: center; gap: 8px; }
+  .search-box { display: flex; align-items: center; gap: 8px; background: var(--surface2); border: 1px solid var(--border); border-radius: 8px; padding: 7px 12px; min-width: 220px; }
+  .search-box input { background: none; border: none; outline: none; color: var(--text); font-size: 13px; font-family: var(--font); width: 100%; }
+  .search-box svg { width: 14px; height: 14px; color: var(--muted); flex-shrink: 0; }
+  .view-toggle { display: flex; background: var(--surface2); border: 1px solid var(--border); border-radius: 8px; overflow: hidden; }
+  .view-toggle button { background: none; border: none; padding: 7px 10px; cursor: pointer; color: var(--muted); transition: all 0.12s; }
+  .view-toggle button.active { background: var(--surface); color: var(--text); }
+  .view-toggle button svg { width: 14px; height: 14px; display: block; }
+
+  /* DROP ZONE */
+  .drop-zone { margin: 16px 24px; border: 1.5px dashed var(--border2); border-radius: var(--radius-lg); padding: 28px; text-align: center; transition: all 0.2s; cursor: pointer; }
+  .drop-zone.dragover { border-color: var(--accent); background: rgba(79,142,247,0.05); }
+  .drop-zone-icon { width: 40px; height: 40px; margin: 0 auto 10px; background: var(--surface2); border-radius: 10px; display: flex; align-items: center; justify-content: center; }
+  .drop-zone-icon svg { width: 20px; height: 20px; color: var(--accent); }
+  .drop-zone h3 { font-size: 14px; font-weight: 500; margin-bottom: 4px; }
+  .drop-zone p { font-size: 12px; color: var(--muted); }
+  #file-input { display: none; }
+
+  /* FILE LIST */
+  .file-area { flex: 1; overflow-y: auto; padding: 0 24px 24px; }
+  .file-area::-webkit-scrollbar { width: 6px; }
+  .file-area::-webkit-scrollbar-track { background: transparent; }
+  .file-area::-webkit-scrollbar-thumb { background: var(--border2); border-radius: 3px; }
+  .section-header { display: flex; align-items: center; justify-content: space-between; padding: 10px 0 8px; font-size: 11px; font-family: var(--mono); text-transform: uppercase; letter-spacing: 0.07em; color: var(--muted); }
+
+  /* TABLE VIEW */
+  .file-table { width: 100%; border-collapse: collapse; }
+  .file-table th { text-align: left; font-size: 11px; font-family: var(--mono); text-transform: uppercase; letter-spacing: 0.07em; color: var(--muted); padding: 8px 12px; border-bottom: 1px solid var(--border); font-weight: 400; }
+  .file-table td { padding: 10px 12px; border-bottom: 1px solid var(--border); vertical-align: middle; }
+  .file-table tr:hover td { background: var(--surface2); }
+  .file-row { cursor: pointer; }
+  .file-name-cell { display: flex; align-items: center; gap: 10px; }
+  .file-icon { width: 32px; height: 32px; border-radius: 8px; display: flex; align-items: center; justify-content: center; flex-shrink: 0; font-size: 14px; }
+  .file-name { font-size: 13px; font-weight: 500; }
+  .file-meta { font-size: 12px; color: var(--muted); font-family: var(--mono); }
+  .file-actions { display: flex; gap: 4px; opacity: 0; transition: opacity 0.12s; }
+  tr:hover .file-actions { opacity: 1; }
+  .action-btn { background: none; border: none; padding: 5px 7px; border-radius: 6px; cursor: pointer; color: var(--muted); transition: all 0.12s; }
+  .action-btn:hover { background: var(--border2); color: var(--text); }
+  .action-btn svg { width: 14px; height: 14px; display: block; }
+  .action-btn.del:hover { color: var(--danger); background: rgba(248,113,113,0.1); }
+  .tag { display: inline-flex; padding: 2px 8px; border-radius: 5px; font-size: 11px; font-family: var(--mono); text-transform: uppercase; }
+
+  /* GRID VIEW */
+  .file-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(160px, 1fr)); gap: 12px; }
+  .grid-card { background: var(--surface); border: 1px solid var(--border); border-radius: var(--radius-lg); padding: 16px 14px 12px; cursor: pointer; transition: all 0.15s; display: flex; flex-direction: column; gap: 10px; }
+  .grid-card:hover { border-color: var(--border2); background: var(--surface2); }
+  .grid-card-icon { width: 44px; height: 44px; border-radius: 10px; display: flex; align-items: center; justify-content: center; font-size: 22px; }
+  .grid-card-name { font-size: 12px; font-weight: 500; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .grid-card-meta { font-size: 11px; color: var(--muted); font-family: var(--mono); }
+  .grid-card-actions { display: flex; gap: 4px; opacity: 0; transition: opacity 0.12s; }
+  .grid-card:hover .grid-card-actions { opacity: 1; }
+
+  /* UPLOAD PROGRESS */
+  .uploads-panel { position: fixed; bottom: 20px; right: 20px; width: 320px; background: var(--surface); border: 1px solid var(--border2); border-radius: var(--radius-lg); overflow: hidden; box-shadow: 0 20px 40px rgba(0,0,0,0.5); z-index: 50; display: none; }
+  .uploads-panel.show { display: block; }
+  .uploads-header { display: flex; align-items: center; justify-content: space-between; padding: 12px 16px; border-bottom: 1px solid var(--border); font-size: 13px; font-weight: 500; }
+  .upload-item { padding: 10px 16px; border-bottom: 1px solid var(--border); }
+  .upload-item:last-child { border-bottom: none; }
+  .upload-item-name { font-size: 12px; color: var(--text); margin-bottom: 5px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .upload-progress { height: 3px; background: var(--border2); border-radius: 2px; overflow: hidden; }
+  .upload-progress-fill { height: 100%; background: linear-gradient(90deg, var(--accent), var(--accent2)); border-radius: 2px; transition: width 0.3s; }
+  .upload-status { font-size: 11px; color: var(--muted); margin-top: 3px; font-family: var(--mono); }
+
+  /* TOAST */
+  .toast-container { position: fixed; top: 20px; right: 20px; display: flex; flex-direction: column; gap: 8px; z-index: 200; pointer-events: none; }
+  .toast { background: var(--surface2); border: 1px solid var(--border2); border-radius: 10px; padding: 10px 16px; font-size: 13px; display: flex; align-items: center; gap: 10px; transform: translateX(110%); transition: transform 0.25s cubic-bezier(0.34,1.56,0.64,1); pointer-events: all; max-width: 320px; }
+  .toast.show { transform: translateX(0); }
+  .toast.success { border-color: rgba(52,211,153,0.3); }
+  .toast.error { border-color: rgba(248,113,113,0.3); }
+  .toast-dot { width: 7px; height: 7px; border-radius: 50%; flex-shrink: 0; }
+  .toast.success .toast-dot { background: var(--success); }
+  .toast.error .toast-dot { background: var(--danger); }
+  .toast.info .toast-dot { background: var(--accent); }
+
+  /* MODAL */
+  .modal-overlay { position: fixed; inset: 0; background: rgba(0,0,0,0.6); z-index: 150; display: flex; align-items: center; justify-content: center; opacity: 0; pointer-events: none; transition: opacity 0.2s; }
+  .modal-overlay.open { opacity: 1; pointer-events: all; }
+  .modal { background: var(--surface); border: 1px solid var(--border2); border-radius: var(--radius-lg); padding: 24px; width: 420px; max-width: 95vw; }
+  .modal h3 { font-size: 15px; font-weight: 600; margin-bottom: 8px; }
+  .modal p { color: var(--muted); font-size: 13px; line-height: 1.6; margin-bottom: 20px; }
+  .modal-actions { display: flex; gap: 10px; justify-content: flex-end; }
+
+  /* EMPTY */
+  .empty-state { display: flex; flex-direction: column; align-items: center; justify-content: center; padding: 60px 24px; text-align: center; color: var(--muted); gap: 12px; }
+  .empty-state svg { width: 48px; height: 48px; opacity: 0.3; }
+  .empty-state h3 { font-size: 15px; color: var(--text); opacity: 0.5; }
+  .empty-state p { font-size: 13px; max-width: 280px; }
+
+  /* FOLDER input */
+  .folder-input-row { display: flex; gap: 8px; margin-bottom: 12px; }
+  .folder-input-row input { flex: 1; background: var(--surface2); border: 1px solid var(--border); border-radius: 8px; padding: 8px 12px; color: var(--text); font-size: 13px; outline: none; }
+  .folder-input-row input:focus { border-color: var(--accent); }
+
+  /* Stats row */
+  .stats-row { display: grid; grid-template-columns: repeat(4, 1fr); gap: 12px; padding: 16px 24px; border-bottom: 1px solid var(--border); }
+  .stat-card { background: var(--surface2); border-radius: var(--radius); padding: 14px 16px; }
+  .stat-label { font-size: 11px; color: var(--muted); font-family: var(--mono); text-transform: uppercase; letter-spacing: 0.05em; margin-bottom: 4px; }
+  .stat-value { font-size: 20px; font-weight: 600; }
+
+  .spinner { width: 16px; height: 16px; border: 2px solid var(--border2); border-top-color: var(--accent); border-radius: 50%; animation: spin 0.7s linear infinite; }
+  @keyframes spin { to { transform: rotate(360deg); } }
+</style>
+</head>
+<body>
+
+<!-- TOPBAR -->
+<div class="topbar">
+  <a class="logo" href="#">
+    <div class="logo-icon">
+      <svg viewBox="0 0 24 24"><path d="M12 2L2 7l10 5 10-5-10-5zM2 17l10 5 10-5M2 12l10 5 10-5"/></svg>
+    </div>
+    CloudStore
+  </a>
+  <div class="badge" id="bucket-badge">No bucket configured</div>
+  <div class="topbar-right">
+    <button class="btn btn-ghost" onclick="openConfig()" style="font-size:12px; padding:6px 14px;">
+      <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="3"/><path d="M19.07 4.93l-1.41 1.41M4.93 4.93l1.41 1.41M19.07 19.07l-1.41-1.41M4.93 19.07l1.41-1.41M12 2v2M12 20v2M2 12h2M20 12h2"/></svg>
+      Configure
+    </button>
+  </div>
+</div>
+
+<!-- CONFIG OVERLAY -->
+<div class="config-overlay" id="config-overlay" onclick="if(event.target===this)closeConfig()">
+  <div class="config-panel">
+    <h2>Cloudinary Configuration</h2>
+    <p>Connect your Cloudinary account to store and manage files. Find these in your Cloudinary Dashboard → Settings → API Keys.</p>
+    <div class="field">
+      <label>Cloud Name</label>
+      <input type="text" id="cfg-cloud" placeholder="my-cloud-name" />
+    </div>
+    <div class="field">
+      <label>API Key</label>
+      <input type="text" id="cfg-key" placeholder="123456789012345" />
+    </div>
+    <div class="field">
+      <label>API Secret</label>
+      <input type="password" id="cfg-secret" placeholder="••••••••••••••••••••" />
+    </div>
+    <div class="field">
+      <label>Upload Preset (unsigned)</label>
+      <input type="text" id="cfg-preset" placeholder="ml_default" />
+      <p style="font-size:11px;color:var(--muted);margin-top:5px;font-family:var(--mono)">Settings → Upload → Upload presets → Add unsigned preset</p>
+    </div>
+    <div style="display:flex;gap:10px;justify-content:flex-end;margin-top:4px;">
+      <button class="btn btn-ghost" onclick="closeConfig()">Cancel</button>
+      <button class="btn btn-primary" onclick="saveConfig()">Save & Connect</button>
+    </div>
+  </div>
+</div>
+
+<!-- MAIN -->
+<div class="main">
+  <!-- SIDEBAR -->
+  <div class="sidebar">
+    <div class="sidebar-label">Storage</div>
+    <div class="nav-item active" onclick="setView('all')" id="nav-all">
+      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="2" y="3" width="20" height="14" rx="2"/><line x1="8" y1="21" x2="16" y2="21"/><line x1="12" y1="17" x2="12" y2="21"/></svg>
+      All Files
+    </div>
+    <div class="nav-item" onclick="setView('images')" id="nav-images">
+      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="3" y="3" width="18" height="18" rx="2"/><circle cx="8.5" cy="8.5" r="1.5"/><polyline points="21 15 16 10 5 21"/></svg>
+      Images
+    </div>
+    <div class="nav-item" onclick="setView('video')" id="nav-video">
+      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><polygon points="23 7 16 12 23 17 23 7"/><rect x="1" y="5" width="15" height="14" rx="2"/></svg>
+      Videos
+    </div>
+    <div class="nav-item" onclick="setView('raw')" id="nav-raw">
+      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/><polyline points="14 2 14 8 20 8"/></svg>
+      Documents
+    </div>
+    <div class="sidebar-spacer"></div>
+    <div class="storage-bar">
+      <div class="storage-bar-label">Storage Used</div>
+      <div class="storage-bar-track"><div class="storage-bar-fill" id="storage-fill" style="width:0%"></div></div>
+      <div class="storage-bar-text" id="storage-text">0 MB used</div>
+    </div>
+  </div>
+
+  <!-- CONTENT -->
+  <div class="content">
+    <!-- Stats -->
+    <div class="stats-row">
+      <div class="stat-card"><div class="stat-label">Total Files</div><div class="stat-value" id="stat-files">0</div></div>
+      <div class="stat-card"><div class="stat-label">Images</div><div class="stat-value" id="stat-images">0</div></div>
+      <div class="stat-card"><div class="stat-label">Videos</div><div class="stat-value" id="stat-videos">0</div></div>
+      <div class="stat-card"><div class="stat-label">Total Size</div><div class="stat-value" id="stat-size">0 MB</div></div>
+    </div>
+
+    <!-- Toolbar -->
+    <div class="toolbar">
+      <div class="breadcrumb">
+        <span onclick="navigateTo('')">Root</span>
+        <span class="sep">/</span>
+        <span class="current" id="current-folder">All Files</span>
+      </div>
+      <div class="toolbar-right">
+        <div class="search-box">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="11" cy="11" r="8"/><line x1="21" y1="21" x2="16.65" y2="16.65"/></svg>
+          <input type="text" id="search-input" placeholder="Search files…" oninput="renderFiles()" />
+        </div>
+        <div class="view-toggle">
+          <button class="active" id="list-btn" onclick="switchViewMode('list')" title="List view">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><line x1="8" y1="6" x2="21" y2="6"/><line x1="8" y1="12" x2="21" y2="12"/><line x1="8" y1="18" x2="21" y2="18"/><line x1="3" y1="6" x2="3.01" y2="6"/><line x1="3" y1="12" x2="3.01" y2="12"/><line x1="3" y1="18" x2="3.01" y2="18"/></svg>
+          </button>
+          <button id="grid-btn" onclick="switchViewMode('grid')" title="Grid view">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="3" y="3" width="7" height="7"/><rect x="14" y="3" width="7" height="7"/><rect x="14" y="14" width="7" height="7"/><rect x="3" y="14" width="7" height="7"/></svg>
+          </button>
+        </div>
+        <label class="btn btn-primary" for="file-input" style="cursor:pointer">
+          <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5"><line x1="12" y1="5" x2="12" y2="19"/><line x1="5" y1="12" x2="19" y2="12"/></svg>
+          Upload
+        </label>
+        <input type="file" id="file-input" multiple onchange="handleFileSelect(this.files)" />
+      </div>
+    </div>
+
+    <!-- Drop Zone -->
+    <div class="drop-zone" id="drop-zone" onclick="document.getElementById('file-input').click()">
+      <div class="drop-zone-icon">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><polyline points="16 16 12 12 8 16"/><line x1="12" y1="12" x2="12" y2="21"/><path d="M20.39 18.39A5 5 0 0 0 18 9h-1.26A8 8 0 1 0 3 16.3"/></svg>
+      </div>
+      <h3>Drop files here or click to upload</h3>
+      <p>Supports all file types — images, videos, documents, archives</p>
+    </div>
+
+    <!-- Files -->
+    <div class="file-area" id="file-area">
+      <div class="empty-state" id="empty-state">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5"><path d="M22 19a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h5l2 3h9a2 2 0 0 1 2 2z"/></svg>
+        <h3>No files yet</h3>
+        <p>Configure your Cloudinary credentials and upload your first file to get started.</p>
+        <button class="btn btn-ghost" onclick="openConfig()" style="margin-top:4px;font-size:12px">Configure Cloudinary</button>
+      </div>
+      <div id="files-container"></div>
+    </div>
+  </div>
+</div>
+
+<!-- Upload Progress Panel -->
+<div class="uploads-panel" id="uploads-panel">
+  <div class="uploads-header">
+    <span>Uploading files</span>
+    <span id="upload-count" class="badge">0</span>
+  </div>
+  <div id="upload-list"></div>
+</div>
+
+<!-- Delete Modal -->
+<div class="modal-overlay" id="delete-modal" onclick="if(event.target===this)closeDeleteModal()">
+  <div class="modal">
+    <h3>Delete file?</h3>
+    <p id="delete-modal-text">This will permanently delete the file from your Cloudinary storage. This action cannot be undone.</p>
+    <div class="modal-actions">
+      <button class="btn btn-ghost" onclick="closeDeleteModal()">Cancel</button>
+      <button class="btn btn-danger" onclick="confirmDelete()">Delete</button>
+    </div>
+  </div>
+</div>
+
+<!-- Toast Container -->
+<div class="toast-container" id="toast-container"></div>
+
+<script>
+// ─── STATE ───────────────────────────────────────────────────────────────────
+let config = JSON.parse(localStorage.getItem('cloudstore-config') || 'null');
+let files = JSON.parse(localStorage.getItem('cloudstore-files') || '[]');
+let currentFilter = 'all';
+let viewMode = 'list';
+let deleteTarget = null;
+
+// ─── INIT ─────────────────────────────────────────────────────────────────────
+(function init() {
+  if (config) {
+    document.getElementById('bucket-badge').textContent = config.cloudName;
+    populateConfigForm();
+  } else {
+    setTimeout(openConfig, 500);
+  }
+  renderFiles();
+  updateStats();
+  setupDrop();
+})();
+
+// ─── CONFIG ──────────────────────────────────────────────────────────────────
+function openConfig() {
+  document.getElementById('config-overlay').classList.add('open');
+}
+function closeConfig() {
+  document.getElementById('config-overlay').classList.remove('open');
+}
+function populateConfigForm() {
+  if (!config) return;
+  document.getElementById('cfg-cloud').value = config.cloudName || '';
+  document.getElementById('cfg-key').value = config.apiKey || '';
+  document.getElementById('cfg-secret').value = config.apiSecret || '';
+  document.getElementById('cfg-preset').value = config.uploadPreset || '';
+}
+function saveConfig() {
+  const cloudName = document.getElementById('cfg-cloud').value.trim();
+  const apiKey = document.getElementById('cfg-key').value.trim();
+  const apiSecret = document.getElementById('cfg-secret').value.trim();
+  const uploadPreset = document.getElementById('cfg-preset').value.trim();
+  if (!cloudName || !uploadPreset) { toast('Cloud name and upload preset are required', 'error'); return; }
+  config = { cloudName, apiKey, apiSecret, uploadPreset };
+  localStorage.setItem('cloudstore-config', JSON.stringify(config));
+  document.getElementById('bucket-badge').textContent = cloudName;
+  closeConfig();
+  toast('Cloudinary connected: ' + cloudName, 'success');
+}
+
+// ─── UPLOAD ──────────────────────────────────────────────────────────────────
+function handleFileSelect(fileList) {
+  if (!config) { openConfig(); toast('Configure Cloudinary first', 'error'); return; }
+  Array.from(fileList).forEach(uploadFile);
+  document.getElementById('file-input').value = '';
+}
+
+function uploadFile(file) {
+  const id = Date.now() + '_' + Math.random().toString(36).slice(2);
+  const panel = document.getElementById('uploads-panel');
+  const list = document.getElementById('upload-list');
+  panel.classList.add('show');
+  const item = document.createElement('div');
+  item.className = 'upload-item';
+  item.id = 'up_' + id;
+  item.innerHTML = `<div class="upload-item-name">${escHtml(file.name)}</div><div class="upload-progress"><div class="upload-progress-fill" id="bar_${id}" style="width:0%"></div></div><div class="upload-status" id="status_${id}">Preparing…</div>`;
+  list.appendChild(item);
+  document.getElementById('upload-count').textContent = list.children.length;
+
+  const fd = new FormData();
+  fd.append('file', file);
+  fd.append('upload_preset', config.uploadPreset);
+  fd.append('folder', 'cloudstore');
+
+  const xhr = new XMLHttpRequest();
+  xhr.upload.addEventListener('progress', e => {
+    if (e.lengthComputable) {
+      const pct = Math.round((e.loaded / e.total) * 90);
+      document.getElementById('bar_' + id).style.width = pct + '%';
+      document.getElementById('status_' + id).textContent = pct + '%';
+    }
+  });
+  xhr.addEventListener('load', () => {
+    if (xhr.status === 200) {
+      const res = JSON.parse(xhr.responseText);
+      document.getElementById('bar_' + id).style.width = '100%';
+      document.getElementById('status_' + id).textContent = 'Done';
+      setTimeout(() => { item.remove(); if (!list.children.length) panel.classList.remove('show'); }, 2000);
+      const f = {
+        id: res.public_id,
+        name: file.name,
+        url: res.secure_url,
+        type: res.resource_type,
+        format: res.format,
+        size: res.bytes,
+        width: res.width,
+        height: res.height,
+        createdAt: new Date().toISOString(),
+        thumbnail: res.resource_type === 'image' ? res.secure_url.replace('/upload/', '/upload/w_120,h_120,c_fill/') : null,
+      };
+      files.unshift(f);
+      saveFiles();
+      renderFiles();
+      updateStats();
+      toast(file.name + ' uploaded', 'success');
+    } else {
+      document.getElementById('status_' + id).textContent = 'Failed';
+      document.getElementById('bar_' + id).style.background = 'var(--danger)';
+      toast('Upload failed: ' + file.name, 'error');
+    }
+  });
+  xhr.addEventListener('error', () => { toast('Network error', 'error'); });
+  xhr.open('POST', `https://api.cloudinary.com/v1_1/${config.cloudName}/auto/upload`);
+  xhr.send(fd);
+}
+
+// ─── DELETE ──────────────────────────────────────────────────────────────────
+function askDelete(file, e) {
+  e && e.stopPropagation();
+  deleteTarget = file;
+  document.getElementById('delete-modal-text').textContent = `Delete "${file.name}" permanently from Cloudinary?`;
+  document.getElementById('delete-modal').classList.add('open');
+}
+function closeDeleteModal() {
+  document.getElementById('delete-modal').classList.remove('open');
+  deleteTarget = null;
+}
+async function confirmDelete() {
+  if (!deleteTarget) return;
+  // Client-side only delete (Cloudinary delete needs server-side signed request)
+  // We remove from local cache and show note
+  const idx = files.findIndex(f => f.id === deleteTarget.id);
+  if (idx !== -1) { files.splice(idx, 1); saveFiles(); renderFiles(); updateStats(); }
+  toast('Removed from index (Cloudinary delete requires server-side API)', 'info');
+  closeDeleteModal();
+}
+
+// ─── DOWNLOAD ────────────────────────────────────────────────────────────────
+function downloadFile(file, e) {
+  e && e.stopPropagation();
+  const a = document.createElement('a');
+  a.href = file.url + '?fl_attachment=1';
+  a.download = file.name;
+  a.target = '_blank';
+  a.click();
+}
+
+// ─── COPY URL ────────────────────────────────────────────────────────────────
+function copyUrl(file, e) {
+  e && e.stopPropagation();
+  navigator.clipboard.writeText(file.url).then(() => toast('URL copied to clipboard', 'success'));
+}
+
+// ─── RENDER ──────────────────────────────────────────────────────────────────
+function renderFiles() {
+  const search = document.getElementById('search-input').value.toLowerCase();
+  let list = files.filter(f => {
+    if (currentFilter === 'images') return f.type === 'image';
+    if (currentFilter === 'video') return f.type === 'video';
+    if (currentFilter === 'raw') return f.type === 'raw';
+    return true;
+  }).filter(f => !search || f.name.toLowerCase().includes(search));
+
+  const container = document.getElementById('files-container');
+  const empty = document.getElementById('empty-state');
+  empty.style.display = list.length ? 'none' : 'flex';
+  if (!list.length) { container.innerHTML = ''; return; }
+
+  if (viewMode === 'grid') {
+    container.innerHTML = `<div class="file-grid">${list.map(f => gridCard(f)).join('')}</div>`;
+  } else {
+    container.innerHTML = `<table class="file-table"><thead><tr><th>Name</th><th>Type</th><th>Size</th><th>Uploaded</th><th></th></tr></thead><tbody>${list.map(f => tableRow(f)).join('')}</tbody></table>`;
+  }
+}
+
+function gridCard(f) {
+  return `<div class="grid-card" onclick="copyUrl(${JSON.stringify(f).replace(/"/g,'&quot;')})">
+    <div class="grid-card-icon" style="background:${fileColor(f).bg}">${fileEmoji(f)}</div>
+    <div>
+      <div class="grid-card-name" title="${escHtml(f.name)}">${escHtml(f.name)}</div>
+      <div class="grid-card-meta">${formatSize(f.size)}</div>
+    </div>
+    <div class="grid-card-actions">
+      <button class="action-btn" onclick="copyUrl(${JSON.stringify(f).replace(/"/g,'&quot;')},event)" title="Copy URL">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="9" y="9" width="13" height="13" rx="2"/><path d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1"/></svg>
+      </button>
+      <button class="action-btn" onclick="downloadFile(${JSON.stringify(f).replace(/"/g,'&quot;')},event)" title="Download">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="7 10 12 15 17 10"/><line x1="12" y1="15" x2="12" y2="3"/></svg>
+      </button>
+      <button class="action-btn del" onclick="askDelete(${JSON.stringify(f).replace(/"/g,'&quot;')},event)" title="Delete">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><polyline points="3 6 5 6 21 6"/><path d="M19 6l-1 14H6L5 6"/><path d="M10 11v6"/><path d="M14 11v6"/><path d="M9 6V4h6v2"/></svg>
+      </button>
+    </div>
+  </div>`;
+}
+
+function tableRow(f) {
+  const fc = fileColor(f);
+  return `<tr class="file-row">
+    <td>
+      <div class="file-name-cell">
+        <div class="file-icon" style="background:${fc.bg};font-size:16px">${fileEmoji(f)}</div>
+        <div>
+          <div class="file-name">${escHtml(f.name)}</div>
+          <div class="file-meta">${f.id}</div>
+        </div>
+      </div>
+    </td>
+    <td><span class="tag" style="background:${fc.bg};color:${fc.text}">${f.format || f.type}</span></td>
+    <td class="file-meta">${formatSize(f.size)}</td>
+    <td class="file-meta">${formatDate(f.createdAt)}</td>
+    <td>
+      <div class="file-actions">
+        <button class="action-btn" onclick="copyUrl(${JSON.stringify(f).replace(/"/g,'&quot;')},event)" title="Copy URL">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="9" y="9" width="13" height="13" rx="2"/><path d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1"/></svg>
+        </button>
+        <a href="${f.url}" target="_blank" class="action-btn" onclick="event.stopPropagation()" title="Open">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M18 13v6a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h6"/><polyline points="15 3 21 3 21 9"/><line x1="10" y1="14" x2="21" y2="3"/></svg>
+        </a>
+        <button class="action-btn" onclick="downloadFile(${JSON.stringify(f).replace(/"/g,'&quot;')},event)" title="Download">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="7 10 12 15 17 10"/><line x1="12" y1="15" x2="12" y2="3"/></svg>
+        </button>
+        <button class="action-btn del" onclick="askDelete(${JSON.stringify(f).replace(/"/g,'&quot;')},event)" title="Delete">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><polyline points="3 6 5 6 21 6"/><path d="M19 6l-1 14H6L5 6"/><path d="M10 11v6"/><path d="M14 11v6"/><path d="M9 6V4h6v2"/></svg>
+        </button>
+      </div>
+    </td>
+  </tr>`;
+}
+
+// ─── STATS ───────────────────────────────────────────────────────────────────
+function updateStats() {
+  const images = files.filter(f => f.type === 'image').length;
+  const videos = files.filter(f => f.type === 'video').length;
+  const total = files.reduce((s, f) => s + (f.size || 0), 0);
+  document.getElementById('stat-files').textContent = files.length;
+  document.getElementById('stat-images').textContent = images;
+  document.getElementById('stat-videos').textContent = videos;
+  document.getElementById('stat-size').textContent = formatSize(total);
+  const pct = Math.min(100, (total / (10 * 1024 * 1024 * 1024)) * 100);
+  document.getElementById('storage-fill').style.width = pct + '%';
+  document.getElementById('storage-text').textContent = formatSize(total) + ' used';
+}
+
+// ─── NAVIGATION ──────────────────────────────────────────────────────────────
+function setView(v) {
+  currentFilter = v;
+  ['all','images','video','raw'].forEach(n => document.getElementById('nav-' + n).classList.toggle('active', n === v));
+  const labels = { all: 'All Files', images: 'Images', video: 'Videos', raw: 'Documents' };
+  document.getElementById('current-folder').textContent = labels[v];
+  renderFiles();
+}
+function switchViewMode(m) {
+  viewMode = m;
+  document.getElementById('list-btn').classList.toggle('active', m === 'list');
+  document.getElementById('grid-btn').classList.toggle('active', m === 'grid');
+  renderFiles();
+}
+
+// ─── DRAG & DROP ─────────────────────────────────────────────────────────────
+function setupDrop() {
+  const zone = document.getElementById('drop-zone');
+  document.addEventListener('dragover', e => { e.preventDefault(); zone.classList.add('dragover'); });
+  document.addEventListener('dragleave', () => zone.classList.remove('dragover'));
+  document.addEventListener('drop', e => {
+    e.preventDefault(); zone.classList.remove('dragover');
+    if (e.dataTransfer.files.length) handleFileSelect(e.dataTransfer.files);
+  });
+}
+
+// ─── HELPERS ─────────────────────────────────────────────────────────────────
+function fileEmoji(f) {
+  if (f.type === 'image') return '🖼';
+  if (f.type === 'video') return '🎬';
+  const ext = (f.format || '').toLowerCase();
+  if (['pdf'].includes(ext)) return '📄';
+  if (['doc','docx'].includes(ext)) return '📝';
+  if (['xls','xlsx','csv'].includes(ext)) return '📊';
+  if (['zip','rar','7z','tar'].includes(ext)) return '🗜';
+  if (['mp3','wav','ogg','flac'].includes(ext)) return '🎵';
+  return '📁';
+}
+function fileColor(f) {
+  if (f.type === 'image') return { bg: 'rgba(79,142,247,0.12)', text: '#4f8ef7' };
+  if (f.type === 'video') return { bg: 'rgba(124,92,252,0.12)', text: '#7c5cfc' };
+  return { bg: 'rgba(107,114,128,0.15)', text: '#9ca3af' };
+}
+function formatSize(b) {
+  if (!b) return '—';
+  if (b < 1024) return b + ' B';
+  if (b < 1048576) return (b/1024).toFixed(1) + ' KB';
+  if (b < 1073741824) return (b/1048576).toFixed(1) + ' MB';
+  return (b/1073741824).toFixed(2) + ' GB';
+}
+function formatDate(iso) {
+  if (!iso) return '—';
+  const d = new Date(iso);
+  return d.toLocaleDateString('en-US', { month:'short', day:'numeric', year:'numeric' });
+}
+function escHtml(s) {
+  return String(s).replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;').replace(/"/g,'&quot;');
+}
+function saveFiles() {
+  localStorage.setItem('cloudstore-files', JSON.stringify(files));
+}
+
+// ─── TOAST ───────────────────────────────────────────────────────────────────
+function toast(msg, type = 'info') {
+  const c = document.getElementById('toast-container');
+  const t = document.createElement('div');
+  t.className = `toast ${type}`;
+  t.innerHTML = `<div class="toast-dot"></div><span>${escHtml(msg)}</span>`;
+  c.appendChild(t);
+  requestAnimationFrame(() => { requestAnimationFrame(() => t.classList.add('show')); });
+  setTimeout(() => { t.classList.remove('show'); setTimeout(() => t.remove(), 300); }, 3500);
+}
+</script>
+</body>
+</html>
